@@ -1,0 +1,303 @@
+import React, { useState } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { base44 } from '@/api/base44Client';
+import { 
+  FileText, 
+  Image, 
+  Plus, 
+  Search, 
+  Filter,
+  Trash2,
+  ExternalLink,
+  Tag,
+  MoreVertical,
+  Brain,
+  BookOpen
+} from 'lucide-react';
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Badge } from "@/components/ui/badge";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import DocumentUploader from '@/components/documents/DocumentUploader';
+import FlashcardGenerator from '@/components/flashcards/FlashcardGenerator';
+import QuizGenerator from '@/components/quiz/QuizGenerator';
+import { format } from 'date-fns';
+
+const SUBJECTS = ['All', 'Mathematics', 'Biology', 'Chemistry', 'Physics', 'History', 'Literature', 'Computer Science', 'Other'];
+
+export default function Documents() {
+  const [showUploader, setShowUploader] = useState(false);
+  const [showFlashcardGen, setShowFlashcardGen] = useState(false);
+  const [showQuizGen, setShowQuizGen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [subjectFilter, setSubjectFilter] = useState('All');
+  const [deleteDoc, setDeleteDoc] = useState(null);
+  
+  const queryClient = useQueryClient();
+
+  const { data: documents = [], isLoading } = useQuery({
+    queryKey: ['documents'],
+    queryFn: () => base44.entities.StudyDocument.list('-created_date')
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: (id) => base44.entities.StudyDocument.delete(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['documents'] });
+      setDeleteDoc(null);
+    }
+  });
+
+  const filteredDocs = documents.filter(doc => {
+    const matchesSearch = doc.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      doc.key_concepts?.some(c => c.toLowerCase().includes(searchQuery.toLowerCase()));
+    const matchesSubject = subjectFilter === 'All' || doc.subject === subjectFilter;
+    return matchesSearch && matchesSubject;
+  });
+
+  const getFileIcon = (fileType) => {
+    switch (fileType) {
+      case 'image': return <Image className="w-5 h-5 text-purple-400" />;
+      default: return <FileText className="w-5 h-5 text-emerald-400" />;
+    }
+  };
+
+  return (
+    <div className="min-h-screen bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+        {/* Header */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-8">
+          <div>
+            <h1 className="text-2xl font-bold text-white">Study Materials</h1>
+            <p className="text-slate-400">{documents.length} documents uploaded</p>
+          </div>
+          <div className="flex gap-3">
+            <Button
+              variant="outline"
+              onClick={() => setShowFlashcardGen(true)}
+              className="border-purple-500/50 text-purple-400 hover:bg-purple-500/10"
+            >
+              <Brain className="w-4 h-4 mr-2" />
+              Generate Flashcards
+            </Button>
+            <Button
+              variant="outline"
+              onClick={() => setShowQuizGen(true)}
+              className="border-amber-500/50 text-amber-400 hover:bg-amber-500/10"
+            >
+              <BookOpen className="w-4 h-4 mr-2" />
+              Create Quiz
+            </Button>
+            <Button
+              onClick={() => setShowUploader(true)}
+              className="bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-600 hover:to-teal-600"
+            >
+              <Plus className="w-4 h-4 mr-2" />
+              Upload
+            </Button>
+          </div>
+        </div>
+
+        {/* Filters */}
+        <div className="flex flex-col sm:flex-row gap-4 mb-6">
+          <div className="relative flex-1">
+            <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 w-4 h-4 text-slate-400" />
+            <Input
+              placeholder="Search documents..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="pl-10 bg-slate-800/50 border-slate-700 text-white placeholder:text-slate-500"
+            />
+          </div>
+          <Select value={subjectFilter} onValueChange={setSubjectFilter}>
+            <SelectTrigger className="w-48 bg-slate-800/50 border-slate-700 text-white">
+              <Filter className="w-4 h-4 mr-2 text-slate-400" />
+              <SelectValue placeholder="Subject" />
+            </SelectTrigger>
+            <SelectContent>
+              {SUBJECTS.map(s => (
+                <SelectItem key={s} value={s}>{s}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+
+        {/* Documents Grid */}
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          <AnimatePresence>
+            {filteredDocs.map((doc, i) => (
+              <motion.div
+                key={doc.id}
+                initial={{ opacity: 0, y: 20 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, scale: 0.95 }}
+                transition={{ delay: i * 0.05 }}
+                className="bg-slate-800/50 border border-slate-700/50 rounded-2xl overflow-hidden hover:border-slate-600/50 transition-all group"
+              >
+                <div className="p-5">
+                  <div className="flex items-start justify-between mb-4">
+                    <div className="flex items-center gap-3">
+                      <div className="p-2 rounded-lg bg-slate-700/50">
+                        {getFileIcon(doc.file_type)}
+                      </div>
+                      <div>
+                        <h3 className="font-semibold text-white group-hover:text-emerald-400 transition-colors line-clamp-1">
+                          {doc.title}
+                        </h3>
+                        <p className="text-xs text-slate-500">
+                          {format(new Date(doc.created_date), 'MMM d, yyyy')}
+                        </p>
+                      </div>
+                    </div>
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <Button variant="ghost" size="icon" className="text-slate-400 hover:text-white">
+                          <MoreVertical className="w-4 h-4" />
+                        </Button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end">
+                        <DropdownMenuItem onClick={() => window.open(doc.file_url, '_blank')}>
+                          <ExternalLink className="w-4 h-4 mr-2" />
+                          Open File
+                        </DropdownMenuItem>
+                        <DropdownMenuItem 
+                          onClick={() => setDeleteDoc(doc)}
+                          className="text-red-400 focus:text-red-400"
+                        >
+                          <Trash2 className="w-4 h-4 mr-2" />
+                          Delete
+                        </DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  </div>
+
+                  <div className="flex flex-wrap gap-2 mb-4">
+                    <Badge className="bg-slate-700/50 text-slate-300 border-0">
+                      {doc.subject}
+                    </Badge>
+                    <Badge className={`border-0 ${
+                      doc.processing_status === 'completed' 
+                        ? 'bg-emerald-500/20 text-emerald-400'
+                        : doc.processing_status === 'processing'
+                        ? 'bg-amber-500/20 text-amber-400'
+                        : 'bg-red-500/20 text-red-400'
+                    }`}>
+                      {doc.processing_status}
+                    </Badge>
+                  </div>
+
+                  {doc.key_concepts && doc.key_concepts.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {doc.key_concepts.slice(0, 3).map((concept, j) => (
+                        <span key={j} className="text-xs px-2 py-1 rounded-full bg-slate-700/30 text-slate-400">
+                          {concept}
+                        </span>
+                      ))}
+                      {doc.key_concepts.length > 3 && (
+                        <span className="text-xs px-2 py-1 text-slate-500">
+                          +{doc.key_concepts.length - 3} more
+                        </span>
+                      )}
+                    </div>
+                  )}
+                </div>
+              </motion.div>
+            ))}
+          </AnimatePresence>
+        </div>
+
+        {filteredDocs.length === 0 && !isLoading && (
+          <div className="text-center py-12">
+            <FileText className="w-12 h-12 text-slate-600 mx-auto mb-4" />
+            <h3 className="text-lg font-medium text-white mb-2">No documents found</h3>
+            <p className="text-slate-400 mb-4">
+              {searchQuery || subjectFilter !== 'All' 
+                ? 'Try adjusting your filters'
+                : 'Upload your first study material to get started'}
+            </p>
+            {!searchQuery && subjectFilter === 'All' && (
+              <Button
+                onClick={() => setShowUploader(true)}
+                className="bg-gradient-to-r from-emerald-500 to-teal-500"
+              >
+                <Plus className="w-4 h-4 mr-2" />
+                Upload Document
+              </Button>
+            )}
+          </div>
+        )}
+      </div>
+
+      {showUploader && (
+        <DocumentUploader
+          onUploadComplete={() => {
+            setShowUploader(false);
+            queryClient.invalidateQueries({ queryKey: ['documents'] });
+          }}
+          onClose={() => setShowUploader(false)}
+        />
+      )}
+
+      {showFlashcardGen && (
+        <FlashcardGenerator
+          documents={documents}
+          onGenerated={() => {
+            setShowFlashcardGen(false);
+            queryClient.invalidateQueries({ queryKey: ['flashcards'] });
+          }}
+          onClose={() => setShowFlashcardGen(false)}
+        />
+      )}
+
+      {showQuizGen && (
+        <QuizGenerator
+          documents={documents}
+          onGenerated={() => {
+            setShowQuizGen(false);
+            queryClient.invalidateQueries({ queryKey: ['quizzes'] });
+          }}
+          onClose={() => setShowQuizGen(false)}
+        />
+      )}
+
+      <AlertDialog open={!!deleteDoc} onOpenChange={() => setDeleteDoc(null)}>
+        <AlertDialogContent className="bg-slate-800 border-slate-700">
+          <AlertDialogHeader>
+            <AlertDialogTitle className="text-white">Delete Document</AlertDialogTitle>
+            <AlertDialogDescription className="text-slate-400">
+              Are you sure you want to delete "{deleteDoc?.title}"? This will also remove any associated flashcards and quizzes.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel className="border-slate-600 text-slate-300 hover:bg-slate-700">
+              Cancel
+            </AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => deleteMutation.mutate(deleteDoc.id)}
+              className="bg-red-500 hover:bg-red-600"
+            >
+              Delete
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </div>
+  );
+}

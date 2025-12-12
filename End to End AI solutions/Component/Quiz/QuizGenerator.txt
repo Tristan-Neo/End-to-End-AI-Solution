@@ -1,0 +1,190 @@
+import React, { useState } from 'react';
+import { motion } from 'framer-motion';
+import { Loader2, Sparkles, BookOpen } from 'lucide-react';
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Label } from "@/components/ui/label";
+import { base44 } from '@/api/base44Client';
+
+export default function QuizGenerator({ documents, onGenerated, onClose }) {
+  const [selectedDoc, setSelectedDoc] = useState('');
+  const [title, setTitle] = useState('');
+  const [questionCount, setQuestionCount] = useState(5);
+  const [difficulty, setDifficulty] = useState('mixed');
+  const [generating, setGenerating] = useState(false);
+
+  const generateQuiz = async () => {
+    const doc = documents.find(d => d.id === selectedDoc);
+    if (!doc) return;
+
+    setGenerating(true);
+    const startTime = Date.now();
+
+    const prompt = `Create a ${questionCount}-question multiple choice quiz from this study material. ${difficulty !== 'mixed' ? `Make questions ${difficulty} difficulty.` : 'Include a mix of difficulty levels.'}
+
+STUDY MATERIAL:
+${doc.extracted_content?.substring(0, 8000) || 'No content available'}
+
+KEY CONCEPTS: ${doc.key_concepts?.join(', ') || 'General concepts'}
+
+Generate a quiz as JSON with this exact structure:
+{
+  "questions": [
+    {
+      "question": "Clear question text",
+      "options": ["Option A", "Option B", "Option C", "Option D"],
+      "correct_answer": 0,
+      "explanation": "Why this answer is correct"
+    }
+  ]
+}
+
+Rules:
+- Each question must have exactly 4 options
+- correct_answer is the index (0-3) of the correct option
+- Make questions test understanding, not just memorization
+- Explanations should be educational`;
+
+    const response = await base44.integrations.Core.InvokeLLM({
+      prompt,
+      response_json_schema: {
+        type: 'object',
+        properties: {
+          questions: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                question: { type: 'string' },
+                options: { type: 'array', items: { type: 'string' } },
+                correct_answer: { type: 'number' },
+                explanation: { type: 'string' }
+              }
+            }
+          }
+        }
+      }
+    });
+
+    await base44.entities.APIMetric.create({
+      api_name: 'InvokeLLM',
+      operation: 'quiz_gen',
+      response_time_ms: Date.now() - startTime,
+      success: true
+    });
+
+    const quiz = await base44.entities.Quiz.create({
+      title: title || `Quiz: ${doc.title}`,
+      document_id: selectedDoc,
+      subject: doc.subject,
+      questions: response.questions || [],
+      question_count: response.questions?.length || 0,
+      difficulty
+    });
+
+    setGenerating(false);
+    onGenerated?.(quiz);
+  };
+
+  return (
+    <motion.div
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
+      onClick={(e) => e.target === e.currentTarget && onClose?.()}
+    >
+      <motion.div
+        initial={{ scale: 0.95, opacity: 0 }}
+        animate={{ scale: 1, opacity: 1 }}
+        className="bg-slate-800 border border-slate-700 rounded-2xl w-full max-w-md overflow-hidden"
+      >
+        <div className="flex items-center justify-between p-4 border-b border-slate-700">
+          <div className="flex items-center gap-2">
+            <BookOpen className="w-5 h-5 text-emerald-400" />
+            <h2 className="text-lg font-semibold text-white">Create Quiz</h2>
+          </div>
+          <Button variant="ghost" size="icon" onClick={onClose} className="text-slate-400">
+            ×
+          </Button>
+        </div>
+
+        <div className="p-6 space-y-5">
+          <div className="space-y-2">
+            <Label className="text-slate-300">Quiz Title</Label>
+            <Input
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              placeholder="e.g., Chapter 5 Review"
+              className="bg-slate-700/50 border-slate-600 text-white"
+            />
+          </div>
+
+          <div className="space-y-2">
+            <Label className="text-slate-300">Source Document</Label>
+            <Select value={selectedDoc} onValueChange={setSelectedDoc}>
+              <SelectTrigger className="bg-slate-700/50 border-slate-600 text-white">
+                <SelectValue placeholder="Select a document" />
+              </SelectTrigger>
+              <SelectContent>
+                {documents.filter(d => d.processing_status === 'completed').map(doc => (
+                  <SelectItem key={doc.id} value={doc.id}>{doc.title}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+
+          <div className="grid grid-cols-2 gap-4">
+            <div className="space-y-2">
+              <Label className="text-slate-300">Questions</Label>
+              <Select value={questionCount.toString()} onValueChange={v => setQuestionCount(parseInt(v))}>
+                <SelectTrigger className="bg-slate-700/50 border-slate-600 text-white">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {[5, 10, 15, 20].map(n => (
+                    <SelectItem key={n} value={n.toString()}>{n} questions</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="space-y-2">
+              <Label className="text-slate-300">Difficulty</Label>
+              <Select value={difficulty} onValueChange={setDifficulty}>
+                <SelectTrigger className="bg-slate-700/50 border-slate-600 text-white">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="mixed">Mixed</SelectItem>
+                  <SelectItem value="easy">Easy</SelectItem>
+                  <SelectItem value="medium">Medium</SelectItem>
+                  <SelectItem value="hard">Hard</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+
+          <Button
+            onClick={generateQuiz}
+            disabled={!selectedDoc || generating}
+            className="w-full bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-600 hover:to-teal-600"
+          >
+            {generating ? (
+              <>
+                <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                Generating Quiz...
+              </>
+            ) : (
+              <>
+                <Sparkles className="w-4 h-4 mr-2" />
+                Generate Quiz
+              </>
+            )}
+          </Button>
+        </div>
+      </motion.div>
+    </motion.div>
+  );
+}

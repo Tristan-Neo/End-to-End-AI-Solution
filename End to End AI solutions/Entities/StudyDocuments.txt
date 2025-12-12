@@ -1,0 +1,56 @@
+{
+  "name": "StudyDocument",
+  "type": "object",
+  "properties": {
+    "title": {
+      "type": "string",
+      "description": "Document title"
+    },
+    "file_url": {
+      "type": "string",
+      "description": "URL to the uploaded file"
+    },
+    "file_type": {
+      "type": "string",
+      "enum": [
+        "pdf",
+        "image",
+        "text"
+      ],
+      "description": "Type of document"
+    },
+    "subject": {
+      "type": "string",
+      "description": "Subject area (e.g., Math, Biology, History)"
+    },
+    "extracted_content": {
+      "type": "string",
+      "description": "Extracted text content from the document"
+    },
+    "key_concepts": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Key concepts identified in the document"
+    },
+    "processing_status": {
+      "type": "string",
+      "enum": [
+        "pending",
+        "processing",
+        "completed",
+        "failed"
+      ],
+      "default": "pending"
+    },
+    "page_count": {
+      "type": "number",
+      "description": "Number of pages in document"
+    }
+  },
+  "required": [
+    "title",
+    "file_url"
+  ]
+}

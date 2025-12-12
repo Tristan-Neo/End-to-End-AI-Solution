@@ -1,0 +1,39 @@
+{
+  "name": "QuizAttempt",
+  "type": "object",
+  "properties": {
+    "quiz_id": {
+      "type": "string",
+      "description": "Reference to the quiz"
+    },
+    "score": {
+      "type": "number",
+      "description": "Score as percentage"
+    },
+    "correct_answers": {
+      "type": "number"
+    },
+    "total_questions": {
+      "type": "number"
+    },
+    "answers": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "question_index": {
+            "type": "number"
+          },
+          "selected_answer": {
+            "type": "number"
+          },
+          "is_correct": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    "time_taken_seconds": {
+      "type": "number"
+    },
+ 

@@ -1,0 +1,44 @@
+import React from 'react';
+import { motion } from 'framer-motion';
+import { Book, ChevronRight } from 'lucide-react';
+import ProgressRing from '@/components/ui/ProgressRing';
+
+const subjectIcons = {
+  'Mathematics': '📐',
+  'Biology': '🧬',
+  'Chemistry': '⚗️',
+  'Physics': '⚛️',
+  'History': '📜',
+  'Literature': '📚',
+  'Computer Science': '💻',
+  'default': '📖'
+};
+
+export default function SubjectCard({ subject, documents, flashcards, mastery, onClick }) {
+  const icon = subjectIcons[subject] || subjectIcons.default;
+  
+  return (
+    <motion.div
+      whileHover={{ scale: 1.02, y: -2 }}
+      whileTap={{ scale: 0.98 }}
+      onClick={onClick}
+      className="bg-slate-800/50 backdrop-blur-xl border border-slate-700/50 rounded-2xl p-5 cursor-pointer hover:border-emerald-500/30 transition-all duration-300 group"
+    >
+      <div className="flex items-center gap-4">
+        <div className="text-3xl">{icon}</div>
+        <div className="flex-1 min-w-0">
+          <h3 className="font-semibold text-white truncate group-hover:text-emerald-400 transition-colors">
+            {subject}
+          </h3>
+          <p className="text-slate-400 text-sm">
+            {documents} docs • {flashcards} cards
+          </p>
+        </div>
+        <ProgressRing progress={mastery} size={50} strokeWidth={4}>
+          <span className="text-xs font-bold text-emerald-400">{mastery}%</span>
+        </ProgressRing>
+        <ChevronRight className="w-5 h-5 text-slate-500 group-hover:text-emerald-400 transition-colors" />
+      </div>
+    </motion.div>
+  );
+}

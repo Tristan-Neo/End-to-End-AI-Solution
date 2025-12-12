@@ -1,0 +1,39 @@
+{
+  "name": "StudySession",
+  "type": "object",
+  "properties": {
+    "session_type": {
+      "type": "string",
+      "enum": [
+        "chat",
+        "flashcards",
+        "quiz"
+      ],
+      "description": "Type of study activity"
+    },
+    "subject": {
+      "type": "string"
+    },
+    "duration_minutes": {
+      "type": "number"
+    },
+    "messages_count": {
+      "type": "number",
+      "description": "Number of chat messages if chat session"
+    },
+    "cards_reviewed": {
+      "type": "number",
+      "description": "Number of flashcards reviewed"
+    },
+    "quiz_score": {
+      "type": "number",
+      "description": "Quiz score if quiz session"
+    },
+    "notes": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "session_type"
+  ]
+}

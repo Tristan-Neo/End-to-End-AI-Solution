@@ -1,0 +1,52 @@
+{
+  "name": "Flashcard",
+  "type": "object",
+  "properties": {
+    "document_id": {
+      "type": "string",
+      "description": "Reference to source document"
+    },
+    "subject": {
+      "type": "string",
+      "description": "Subject area"
+    },
+    "front": {
+      "type": "string",
+      "description": "Question or term on front of card"
+    },
+    "back": {
+      "type": "string",
+      "description": "Answer or definition on back of card"
+    },
+    "difficulty": {
+      "type": "string",
+      "enum": [
+        "easy",
+        "medium",
+        "hard"
+      ],
+      "default": "medium"
+    },
+    "times_reviewed": {
+      "type": "number",
+      "default": 0
+    },
+    "times_correct": {
+      "type": "number",
+      "default": 0
+    },
+    "last_reviewed": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "mastery_level": {
+      "type": "number",
+      "description": "0-100 mastery percentage",
+      "default": 0
+    }
+  },
+  "required": [
+    "front",
+    "back"
+  ]
+}

@@ -1,0 +1,208 @@
+import React, { useState, useEffect } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
+import { ChevronLeft, ChevronRight, RotateCcw, Check, X, Shuffle } from 'lucide-react';
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+import { base44 } from '@/api/base44Client';
+
+export default function FlashcardViewer({ flashcards, onComplete }) {
+  const [currentIndex, setCurrentIndex] = useState(0);
+  const [isFlipped, setIsFlipped] = useState(false);
+  const [cards, setCards] = useState(flashcards);
+  const [results, setResults] = useState({ correct: 0, incorrect: 0 });
+  const [showResults, setShowResults] = useState(false);
+
+  const currentCard = cards[currentIndex];
+
+  const shuffleCards = () => {
+    setCards([...cards].sort(() => Math.random() - 0.5));
+    setCurrentIndex(0);
+    setIsFlipped(false);
+    setResults({ correct: 0, incorrect: 0 });
+    setShowResults(false);
+  };
+
+  const handleResponse = async (correct) => {
+    if (currentCard) {
+      const updates = {
+        times_reviewed: (currentCard.times_reviewed || 0) + 1,
+        times_correct: (currentCard.times_correct || 0) + (correct ? 1 : 0),
+        last_reviewed: new Date().toISOString(),
+        mastery_level: Math.min(100, Math.round(
+          ((currentCard.times_correct || 0) + (correct ? 1 : 0)) / 
+          ((currentCard.times_reviewed || 0) + 1) * 100
+        ))
+      };
+      
+      await base44.entities.Flashcard.update(currentCard.id, updates);
+      
+      setResults(prev => ({
+        correct: prev.correct + (correct ? 1 : 0),
+        incorrect: prev.incorrect + (correct ? 0 : 1)
+      }));
+    }
+
+    if (currentIndex < cards.length - 1) {
+      setCurrentIndex(prev => prev + 1);
+      setIsFlipped(false);
+    } else {
+      setShowResults(true);
+    }
+  };
+
+  const goToPrevious = () => {
+    if (currentIndex > 0) {
+      setCurrentIndex(prev => prev - 1);
+      setIsFlipped(false);
+    }
+  };
+
+  if (cards.length === 0) {
+    return (
+      <div className="flex flex-col items-center justify-center h-64 text-center">
+        <p className="text-slate-400 mb-4">No flashcards available</p>
+      </div>
+    );
+  }
+
+  if (showResults) {
+    const percentage = Math.round((results.correct / cards.length) * 100);
+    
+    return (
+      <motion.div
+        initial={{ opacity: 0, scale: 0.9 }}
+        animate={{ opacity: 1, scale: 1 }}
+        className="flex flex-col items-center justify-center py-12 text-center"
+      >
+        <div className={cn(
+          "w-24 h-24 rounded-full flex items-center justify-center mb-6",
+          percentage >= 70 ? "bg-emerald-500/20" : "bg-amber-500/20"
+        )}>
+          <span className={cn(
+            "text-3xl font-bold",
+            percentage >= 70 ? "text-emerald-400" : "text-amber-400"
+          )}>
+            {percentage}%
+          </span>
+        </div>
+        
+        <h3 className="text-xl font-semibold text-white mb-2">Session Complete!</h3>
+        <p className="text-slate-400 mb-6">
+          You got {results.correct} out of {cards.length} cards correct
+        </p>
+        
+        <div className="flex gap-3">
+          <Button
+            variant="outline"
+            onClick={shuffleCards}
+            className="border-slate-600 text-slate-300 hover:bg-slate-700"
+          >
+            <RotateCcw className="w-4 h-4 mr-2" />
+            Study Again
+          </Button>
+          <Button
+            onClick={onComplete}
+            className="bg-gradient-to-r from-emerald-500 to-teal-500"
+          >
+            Done
+          </Button>
+        </div>
+      </motion.div>
+    );
+  }
+
+  return (
+    <div className="flex flex-col items-center">
+      <div className="flex items-center justify-between w-full max-w-md mb-4">
+        <span className="text-slate-400 text-sm">
+          Card {currentIndex + 1} of {cards.length}
+        </span>
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={shuffleCards}
+          className="text-slate-400 hover:text-white"
+        >
+          <Shuffle className="w-4 h-4 mr-1" />
+          Shuffle
+        </Button>
+      </div>
+
+      <div 
+        className="relative w-full max-w-md h-64 cursor-pointer perspective-1000"
+        onClick={() => setIsFlipped(!isFlipped)}
+      >
+        <AnimatePresence mode="wait">
+          <motion.div
+            key={`${currentCard.id}-${isFlipped}`}
+            initial={{ rotateY: isFlipped ? -90 : 90, opacity: 0 }}
+            animate={{ rotateY: 0, opacity: 1 }}
+            exit={{ rotateY: isFlipped ? 90 : -90, opacity: 0 }}
+            transition={{ duration: 0.3 }}
+            className={cn(
+              "absolute inset-0 rounded-2xl p-6 flex flex-col items-center justify-center text-center",
+              "border border-slate-600/50 backdrop-blur-xl",
+              isFlipped 
+                ? "bg-gradient-to-br from-emerald-900/50 to-teal-900/50" 
+                : "bg-slate-800/80"
+            )}
+          >
+            <span className="text-xs text-slate-400 mb-3">
+              {isFlipped ? 'Answer' : 'Question'}
+            </span>
+            <p className="text-lg text-white">
+              {isFlipped ? currentCard.back : currentCard.front}
+            </p>
+            <span className="text-xs text-slate-500 mt-4">
+              Click to flip
+            </span>
+          </motion.div>
+        </AnimatePresence>
+      </div>
+
+      <div className="flex items-center gap-4 mt-6">
+        <Button
+          variant="ghost"
+          size="icon"
+          onClick={goToPrevious}
+          disabled={currentIndex === 0}
+          className="text-slate-400 hover:text-white disabled:opacity-30"
+        >
+          <ChevronLeft className="w-6 h-6" />
+        </Button>
+
+        <Button
+          onClick={() => handleResponse(false)}
+          variant="outline"
+          className="border-red-500/50 text-red-400 hover:bg-red-500/20 hover:text-red-300"
+        >
+          <X className="w-4 h-4 mr-1" />
+          Didn't Know
+        </Button>
+
+        <Button
+          onClick={() => handleResponse(true)}
+          className="bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-600 hover:to-teal-600"
+        >
+          <Check className="w-4 h-4 mr-1" />
+          Got It!
+        </Button>
+
+        <Button
+          variant="ghost"
+          size="icon"
+          onClick={() => {
+            if (currentIndex < cards.length - 1) {
+              setCurrentIndex(prev => prev + 1);
+              setIsFlipped(false);
+            }
+          }}
+          disabled={currentIndex === cards.length - 1}
+          className="text-slate-400 hover:text-white disabled:opacity-30"
+        >
+          <ChevronRight className="w-6 h-6" />
+        </Button>
+      </div>
+    </div>
+  );
+}

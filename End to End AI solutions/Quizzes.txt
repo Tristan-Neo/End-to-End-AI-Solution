@@ -1,0 +1,263 @@
+import React, { useState } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { base44 } from '@/api/base44Client';
+import { GraduationCap, Plus, Play, Trophy, Clock, Trash2, ChevronRight } from 'lucide-react';
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { cn } from "@/lib/utils";
+import QuizGenerator from '@/components/quiz/QuizGenerator';
+import QuizPlayer from '@/components/quiz/QuizPlayer';
+import { format } from 'date-fns';
+
+export default function Quizzes() {
+  const [showGenerator, setShowGenerator] = useState(false);
+  const [activeQuiz, setActiveQuiz] = useState(null);
+  const [playingQuiz, setPlayingQuiz] = useState(null);
+  
+  const queryClient = useQueryClient();
+
+  const { data: documents = [] } = useQuery({
+    queryKey: ['documents'],
+    queryFn: () => base44.entities.StudyDocument.filter({ processing_status: 'completed' })
+  });
+
+  const { data: quizzes = [] } = useQuery({
+    queryKey: ['quizzes'],
+    queryFn: () => base44.entities.Quiz.list('-created_date')
+  });
+
+  const { data: attempts = [] } = useQuery({
+    queryKey: ['quizAttempts'],
+    queryFn: () => base44.entities.QuizAttempt.list('-created_date')
+  });
+
+  const getQuizAttempts = (quizId) => {
+    return attempts.filter(a => a.quiz_id === quizId);
+  };
+
+  const getBestScore = (quizId) => {
+    const quizAttempts = getQuizAttempts(quizId);
+    if (quizAttempts.length === 0) return null;
+    return Math.max(...quizAttempts.map(a => a.score));
+  };
+
+  const deleteQuiz = async (id) => {
+    await base44.entities.Quiz.delete(id);
+    queryClient.invalidateQueries({ queryKey: ['quizzes'] });
+  };
+
+  // Stats
+  const totalQuizzes = quizzes.length;
+  const totalAttempts = attempts.length;
+  const avgScore = attempts.length > 0
+    ? Math.round(attempts.reduce((sum, a) => sum + a.score, 0) / attempts.length)
+    : 0;
+  const perfectScores = attempts.filter(a => a.score === 100).length;
+
+  if (playingQuiz) {
+    return (
+      <div className="min-h-screen bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 p-8">
+        <div className="max-w-3xl mx-auto">
+          <div className="flex items-center justify-between mb-8">
+            <div>
+              <h1 className="text-2xl font-bold text-white">{playingQuiz.title}</h1>
+              <p className="text-slate-400">{playingQuiz.question_count} questions</p>
+            </div>
+            <Button
+              variant="outline"
+              onClick={() => setPlayingQuiz(null)}
+              className="border-slate-600 text-slate-300"
+            >
+              Exit
+            </Button>
+          </div>
+          <QuizPlayer
+            quiz={playingQuiz}
+            onComplete={() => {
+              setPlayingQuiz(null);
+              queryClient.invalidateQueries({ queryKey: ['quizAttempts'] });
+            }}
+          />
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+        {/* Header */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-8">
+          <div>
+            <h1 className="text-2xl font-bold text-white">Quizzes</h1>
+            <p className="text-slate-400">Test your knowledge</p>
+          </div>
+          <Button
+            onClick={() => setShowGenerator(true)}
+            className="bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-600 hover:to-teal-600"
+          >
+            <Plus className="w-4 h-4 mr-2" />
+            Create Quiz
+          </Button>
+        </div>
+
+        {/* Stats */}
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-8">
+          {[
+            { label: 'Quizzes', value: totalQuizzes, icon: GraduationCap, color: 'text-blue-400' },
+            { label: 'Attempts', value: totalAttempts, icon: Play, color: 'text-purple-400' },
+            { label: 'Avg Score', value: `${avgScore}%`, icon: Trophy, color: 'text-amber-400' },
+            { label: 'Perfect Scores', value: perfectScores, icon: Trophy, color: 'text-emerald-400' }
+          ].map((stat, i) => (
+            <motion.div
+              key={stat.label}
+              initial={{ opacity: 0, y: 20 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ delay: i * 0.1 }}
+              className="bg-slate-800/50 border border-slate-700/50 rounded-xl p-4"
+            >
+              <div className="flex items-center gap-3">
+                <div className={cn("p-2 rounded-lg bg-slate-700/50", stat.color)}>
+                  <stat.icon className="w-4 h-4" />
+                </div>
+                <div>
+                  <p className={cn("text-xl font-bold", stat.color)}>{stat.value}</p>
+                  <p className="text-xs text-slate-400">{stat.label}</p>
+                </div>
+              </div>
+            </motion.div>
+          ))}
+        </div>
+
+        {/* Quizzes Grid */}
+        {quizzes.length > 0 ? (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            <AnimatePresence>
+              {quizzes.map((quiz, i) => {
+                const bestScore = getBestScore(quiz.id);
+                const attemptCount = getQuizAttempts(quiz.id).length;
+                
+                return (
+                  <motion.div
+                    key={quiz.id}
+                    initial={{ opacity: 0, y: 20 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, scale: 0.95 }}
+                    transition={{ delay: i * 0.05 }}
+                    className="bg-slate-800/50 border border-slate-700/50 rounded-xl overflow-hidden hover:border-slate-600/50 transition-all group"
+                  >
+                    <div className="p-5">
+                      <div className="flex items-start justify-between mb-3">
+                        <div className="flex-1">
+                          <h3 className="font-semibold text-white group-hover:text-emerald-400 transition-colors">
+                            {quiz.title}
+                          </h3>
+                          <p className="text-xs text-slate-500 mt-1">
+                            {format(new Date(quiz.created_date), 'MMM d, yyyy')}
+                          </p>
+                        </div>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          onClick={() => deleteQuiz(quiz.id)}
+                          className="opacity-0 group-hover:opacity-100 text-slate-400 hover:text-red-400 h-8 w-8"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </Button>
+                      </div>
+
+                      <div className="flex flex-wrap gap-2 mb-4">
+                        <Badge className="bg-slate-700/50 text-slate-300 border-0">
+                          {quiz.question_count} questions
+                        </Badge>
+                        {quiz.subject && (
+                          <Badge className="bg-slate-700/50 text-slate-300 border-0">
+                            {quiz.subject}
+                          </Badge>
+                        )}
+                        <Badge className={cn(
+                          "border-0",
+                          quiz.difficulty === 'easy' ? 'bg-emerald-500/20 text-emerald-400' :
+                          quiz.difficulty === 'medium' ? 'bg-amber-500/20 text-amber-400' :
+                          quiz.difficulty === 'hard' ? 'bg-red-500/20 text-red-400' :
+                          'bg-purple-500/20 text-purple-400'
+                        )}>
+                          {quiz.difficulty}
+                        </Badge>
+                      </div>
+
+                      <div className="flex items-center justify-between text-sm">
+                        <div className="flex items-center gap-4">
+                          {bestScore !== null && (
+                            <div className="flex items-center gap-1">
+                              <Trophy className={cn(
+                                "w-4 h-4",
+                                bestScore >= 80 ? 'text-emerald-400' :
+                                bestScore >= 60 ? 'text-amber-400' : 'text-slate-400'
+                              )} />
+                              <span className={cn(
+                                bestScore >= 80 ? 'text-emerald-400' :
+                                bestScore >= 60 ? 'text-amber-400' : 'text-slate-400'
+                              )}>
+                                {bestScore}%
+                              </span>
+                            </div>
+                          )}
+                          <span className="text-slate-500">
+                            {attemptCount} attempt{attemptCount !== 1 ? 's' : ''}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="border-t border-slate-700/50">
+                      <Button
+                        variant="ghost"
+                        onClick={() => setPlayingQuiz(quiz)}
+                        className="w-full rounded-none h-12 text-emerald-400 hover:text-emerald-300 hover:bg-emerald-500/10"
+                      >
+                        <Play className="w-4 h-4 mr-2" />
+                        Take Quiz
+                        <ChevronRight className="w-4 h-4 ml-auto" />
+                      </Button>
+                    </div>
+                  </motion.div>
+                );
+              })}
+            </AnimatePresence>
+          </div>
+        ) : (
+          <div className="text-center py-16">
+            <div className="w-16 h-16 rounded-full bg-slate-700/50 flex items-center justify-center mx-auto mb-4">
+              <GraduationCap className="w-8 h-8 text-slate-500" />
+            </div>
+            <h3 className="text-lg font-medium text-white mb-2">No Quizzes Yet</h3>
+            <p className="text-slate-400 mb-4">Create a quiz from your study materials</p>
+            <Button
+              onClick={() => setShowGenerator(true)}
+              className="bg-gradient-to-r from-emerald-500 to-teal-500"
+            >
+              <Plus className="w-4 h-4 mr-2" />
+              Create Quiz
+            </Button>
+          </div>
+        )}
+      </div>
+
+      {showGenerator && (
+        <QuizGenerator
+          documents={documents}
+          onGenerated={(quiz) => {
+            setShowGenerator(false);
+            queryClient.invalidateQueries({ queryKey: ['quizzes'] });
+            if (quiz) {
+              setPlayingQuiz(quiz);
+            }
+          }}
+          onClose={() => setShowGenerator(false)}
+        />
+      )}
+    </div>
+  );
+}

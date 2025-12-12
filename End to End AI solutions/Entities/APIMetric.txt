@@ -1,0 +1,41 @@
+{
+  "name": "APIMetric",
+  "type": "object",
+  "properties": {
+    "api_name": {
+      "type": "string",
+      "enum": [
+        "InvokeLLM",
+        "ExtractData",
+        "UploadFile",
+        "GenerateImage"
+      ],
+      "description": "Which API was called"
+    },
+    "operation": {
+      "type": "string",
+      "description": "Specific operation (e.g., 'chat', 'flashcard_gen', 'quiz_gen')"
+    },
+    "response_time_ms": {
+      "type": "number",
+      "description": "Response time in milliseconds"
+    },
+    "success": {
+      "type": "boolean",
+      "description": "Whether the call succeeded"
+    },
+    "error_message": {
+      "type": "string",
+      "description": "Error message if failed"
+    },
+    "tokens_used": {
+      "type": "number",
+      "description": "Estimated tokens used"
+    }
+  },
+  "required": [
+    "api_name",
+    "operation",
+    "success"
+  ]
+}

@@ -1,0 +1,249 @@
+import React, { useState } from 'react';
+import { motion } from 'framer-motion';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { base44 } from '@/api/base44Client';
+import { Brain, Plus, Filter, Trash2, Play } from 'lucide-react';
+import { Button } from "@/components/ui/button";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Badge } from "@/components/ui/badge";
+import { cn } from "@/lib/utils";
+import FlashcardGenerator from '@/components/flashcards/FlashcardGenerator';
+import FlashcardViewer from '@/components/flashcards/FlashcardViewer';
+
+export default function Flashcards() {
+  const [showGenerator, setShowGenerator] = useState(false);
+  const [studyMode, setStudyMode] = useState(false);
+  const [subjectFilter, setSubjectFilter] = useState('All');
+  const [difficultyFilter, setDifficultyFilter] = useState('All');
+  
+  const queryClient = useQueryClient();
+
+  const { data: documents = [] } = useQuery({
+    queryKey: ['documents'],
+    queryFn: () => base44.entities.StudyDocument.filter({ processing_status: 'completed' })
+  });
+
+  const { data: flashcards = [], isLoading } = useQuery({
+    queryKey: ['flashcards'],
+    queryFn: () => base44.entities.Flashcard.list('-created_date')
+  });
+
+  const subjects = [...new Set(flashcards.map(f => f.subject).filter(Boolean))];
+
+  const filteredCards = flashcards.filter(card => {
+    const matchesSubject = subjectFilter === 'All' || card.subject === subjectFilter;
+    const matchesDifficulty = difficultyFilter === 'All' || card.difficulty === difficultyFilter;
+    return matchesSubject && matchesDifficulty;
+  });
+
+  const stats = {
+    total: flashcards.length,
+    mastered: flashcards.filter(f => (f.mastery_level || 0) >= 80).length,
+    learning: flashcards.filter(f => (f.mastery_level || 0) > 0 && (f.mastery_level || 0) < 80).length,
+    new: flashcards.filter(f => !f.mastery_level || f.mastery_level === 0).length
+  };
+
+  const deleteCard = async (id) => {
+    await base44.entities.Flashcard.delete(id);
+    queryClient.invalidateQueries({ queryKey: ['flashcards'] });
+  };
+
+  if (studyMode && filteredCards.length > 0) {
+    return (
+      <div className="min-h-screen bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 p-8">
+        <div className="max-w-3xl mx-auto">
+          <div className="flex items-center justify-between mb-8">
+            <h1 className="text-2xl font-bold text-white">Study Session</h1>
+            <Button
+              variant="outline"
+              onClick={() => setStudyMode(false)}
+              className="border-slate-600 text-slate-300"
+            >
+              Exit
+            </Button>
+          </div>
+          <FlashcardViewer
+            flashcards={filteredCards}
+            onComplete={() => {
+              setStudyMode(false);
+              queryClient.invalidateQueries({ queryKey: ['flashcards'] });
+            }}
+          />
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+        {/* Header */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-8">
+          <div>
+            <h1 className="text-2xl font-bold text-white">Flashcards</h1>
+            <p className="text-slate-400">{flashcards.length} cards in your collection</p>
+          </div>
+          <div className="flex gap-3">
+            <Button
+              onClick={() => setStudyMode(true)}
+              disabled={filteredCards.length === 0}
+              className="bg-gradient-to-r from-purple-500 to-pink-500 hover:from-purple-600 hover:to-pink-600"
+            >
+              <Play className="w-4 h-4 mr-2" />
+              Study Now
+            </Button>
+            <Button
+              onClick={() => setShowGenerator(true)}
+              className="bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-600 hover:to-teal-600"
+            >
+              <Plus className="w-4 h-4 mr-2" />
+              Generate
+            </Button>
+          </div>
+        </div>
+
+        {/* Stats */}
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-8">
+          {[
+            { label: 'Total', value: stats.total, color: 'text-white' },
+            { label: 'Mastered', value: stats.mastered, color: 'text-emerald-400' },
+            { label: 'Learning', value: stats.learning, color: 'text-amber-400' },
+            { label: 'New', value: stats.new, color: 'text-blue-400' }
+          ].map((stat, i) => (
+            <motion.div
+              key={stat.label}
+              initial={{ opacity: 0, y: 20 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ delay: i * 0.1 }}
+              className="bg-slate-800/50 border border-slate-700/50 rounded-xl p-4 text-center"
+            >
+              <p className={`text-2xl font-bold ${stat.color}`}>{stat.value}</p>
+              <p className="text-sm text-slate-400">{stat.label}</p>
+            </motion.div>
+          ))}
+        </div>
+
+        {/* Filters */}
+        <div className="flex flex-wrap gap-4 mb-6">
+          <Select value={subjectFilter} onValueChange={setSubjectFilter}>
+            <SelectTrigger className="w-40 bg-slate-800/50 border-slate-700 text-white">
+              <Filter className="w-4 h-4 mr-2 text-slate-400" />
+              <SelectValue placeholder="Subject" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="All">All Subjects</SelectItem>
+              {subjects.map(s => (
+                <SelectItem key={s} value={s}>{s}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+
+          <Select value={difficultyFilter} onValueChange={setDifficultyFilter}>
+            <SelectTrigger className="w-40 bg-slate-800/50 border-slate-700 text-white">
+              <SelectValue placeholder="Difficulty" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="All">All Levels</SelectItem>
+              <SelectItem value="easy">Easy</SelectItem>
+              <SelectItem value="medium">Medium</SelectItem>
+              <SelectItem value="hard">Hard</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+
+        {/* Cards Grid */}
+        {filteredCards.length > 0 ? (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {filteredCards.map((card, i) => (
+              <motion.div
+                key={card.id}
+                initial={{ opacity: 0, y: 20 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ delay: i * 0.03 }}
+                className="bg-slate-800/50 border border-slate-700/50 rounded-xl p-5 hover:border-slate-600/50 transition-all group"
+              >
+                <div className="flex items-start justify-between mb-3">
+                  <div className="flex gap-2">
+                    <Badge className={cn(
+                      "border-0",
+                      card.difficulty === 'easy' ? 'bg-emerald-500/20 text-emerald-400' :
+                      card.difficulty === 'medium' ? 'bg-amber-500/20 text-amber-400' :
+                      'bg-red-500/20 text-red-400'
+                    )}>
+                      {card.difficulty}
+                    </Badge>
+                    {card.subject && (
+                      <Badge className="bg-slate-700/50 text-slate-300 border-0">
+                        {card.subject}
+                      </Badge>
+                    )}
+                  </div>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    onClick={() => deleteCard(card.id)}
+                    className="opacity-0 group-hover:opacity-100 text-slate-400 hover:text-red-400 h-8 w-8 transition-opacity"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </Button>
+                </div>
+
+                <div className="space-y-3">
+                  <div>
+                    <p className="text-xs text-slate-500 mb-1">Question</p>
+                    <p className="text-white text-sm line-clamp-2">{card.front}</p>
+                  </div>
+                  <div>
+                    <p className="text-xs text-slate-500 mb-1">Answer</p>
+                    <p className="text-slate-400 text-sm line-clamp-2">{card.back}</p>
+                  </div>
+                </div>
+
+                <div className="mt-4 pt-3 border-t border-slate-700/50 flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <div className="w-16 h-1.5 bg-slate-700 rounded-full overflow-hidden">
+                      <div
+                        className="h-full bg-gradient-to-r from-emerald-500 to-teal-500 rounded-full transition-all"
+                        style={{ width: `${card.mastery_level || 0}%` }}
+                      />
+                    </div>
+                    <span className="text-xs text-slate-500">{card.mastery_level || 0}%</span>
+                  </div>
+                  <span className="text-xs text-slate-500">
+                    {card.times_reviewed || 0} reviews
+                  </span>
+                </div>
+              </motion.div>
+            ))}
+          </div>
+        ) : (
+          <div className="text-center py-16">
+            <div className="w-16 h-16 rounded-full bg-slate-700/50 flex items-center justify-center mx-auto mb-4">
+              <Brain className="w-8 h-8 text-slate-500" />
+            </div>
+            <h3 className="text-lg font-medium text-white mb-2">No Flashcards Yet</h3>
+            <p className="text-slate-400 mb-4">Generate flashcards from your study materials</p>
+            <Button
+              onClick={() => setShowGenerator(true)}
+              className="bg-gradient-to-r from-emerald-500 to-teal-500"
+            >
+              <Plus className="w-4 h-4 mr-2" />
+              Generate Flashcards
+            </Button>
+          </div>
+        )}
+      </div>
+
+      {showGenerator && (
+        <FlashcardGenerator
+          documents={documents}
+          onGenerated={() => {
+            setShowGenerator(false);
+            queryClient.invalidateQueries({ queryKey: ['flashcards'] });
+          }}
+          onClose={() => setShowGenerator(false)}
+        />
+      )}
+    </div>
+  );
+}

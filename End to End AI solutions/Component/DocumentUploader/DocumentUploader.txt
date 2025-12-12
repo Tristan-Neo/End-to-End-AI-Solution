@@ -1,0 +1,266 @@
+import React, { useState, useCallback } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
+import { Upload, FileText, Image, Loader2, CheckCircle, X, AlertCircle } from 'lucide-react';
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Progress } from "@/components/ui/progress";
+import { base44 } from '@/api/base44Client';
+
+const SUBJECTS = [
+  'Mathematics', 'Biology', 'Chemistry', 'Physics', 
+  'History', 'Literature', 'Computer Science', 'Other'
+];
+
+export default function DocumentUploader({ onUploadComplete, onClose }) {
+  const [file, setFile] = useState(null);
+  const [title, setTitle] = useState('');
+  const [subject, setSubject] = useState('');
+  const [uploading, setUploading] = useState(false);
+  const [processing, setProcessing] = useState(false);
+  const [progress, setProgress] = useState(0);
+  const [error, setError] = useState(null);
+  const [success, setSuccess] = useState(false);
+
+  const handleFileChange = (e) => {
+    const selectedFile = e.target.files[0];
+    if (selectedFile) {
+      setFile(selectedFile);
+      if (!title) {
+        setTitle(selectedFile.name.replace(/\.[^/.]+$/, ''));
+      }
+      setError(null);
+    }
+  };
+
+  const getFileType = (filename) => {
+    const ext = filename.toLowerCase().split('.').pop();
+    if (['pdf'].includes(ext)) return 'pdf';
+    if (['png', 'jpg', 'jpeg', 'gif', 'webp'].includes(ext)) return 'image';
+    return 'text';
+  };
+
+  const handleUpload = async () => {
+    if (!file || !title || !subject) {
+      setError('Please fill in all fields');
+      return;
+    }
+
+    setUploading(true);
+    setProgress(10);
+    const startTime = Date.now();
+
+    const { file_url } = await base44.integrations.Core.UploadFile({ file });
+    setProgress(40);
+
+    await base44.entities.APIMetric.create({
+      api_name: 'UploadFile',
+      operation: 'document_upload',
+      response_time_ms: Date.now() - startTime,
+      success: true
+    });
+
+    setUploading(false);
+    setProcessing(true);
+    setProgress(50);
+
+    const fileType = getFileType(file.name);
+
+    const doc = await base44.entities.StudyDocument.create({
+      title,
+      file_url,
+      file_type: fileType,
+      subject,
+      processing_status: 'processing'
+    });
+
+    setProgress(60);
+
+    const extractStart = Date.now();
+    const extractResult = await base44.integrations.Core.ExtractDataFromUploadedFile({
+      file_url,
+      json_schema: {
+        type: 'object',
+        properties: {
+          content: { type: 'string', description: 'The full text content of the document' },
+          key_concepts: { 
+            type: 'array', 
+            items: { type: 'string' },
+            description: 'Main concepts, topics, or key terms found in the document'
+          },
+          page_count: { type: 'number', description: 'Estimated number of pages' }
+        }
+      }
+    });
+
+    await base44.entities.APIMetric.create({
+      api_name: 'ExtractData',
+      operation: 'document_extraction',
+      response_time_ms: Date.now() - extractStart,
+      success: extractResult.status === 'success'
+    });
+
+    setProgress(90);
+
+    if (extractResult.status === 'success') {
+      await base44.entities.StudyDocument.update(doc.id, {
+        extracted_content: extractResult.output?.content || '',
+        key_concepts: extractResult.output?.key_concepts || [],
+        page_count: extractResult.output?.page_count || 1,
+        processing_status: 'completed'
+      });
+    } else {
+      await base44.entities.StudyDocument.update(doc.id, {
+        processing_status: 'failed'
+      });
+    }
+
+    setProgress(100);
+    setProcessing(false);
+    setSuccess(true);
+
+    setTimeout(() => {
+      onUploadComplete?.();
+    }, 1500);
+  };
+
+  return (
+    <motion.div
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
+      onClick={(e) => e.target === e.currentTarget && onClose?.()}
+    >
+      <motion.div
+        initial={{ scale: 0.95, opacity: 0 }}
+        animate={{ scale: 1, opacity: 1 }}
+        exit={{ scale: 0.95, opacity: 0 }}
+        className="bg-slate-800 border border-slate-700 rounded-2xl w-full max-w-md overflow-hidden"
+      >
+        <div className="flex items-center justify-between p-4 border-b border-slate-700">
+          <h2 className="text-lg font-semibold text-white">Upload Study Material</h2>
+          <Button variant="ghost" size="icon" onClick={onClose} className="text-slate-400 hover:text-white">
+            <X className="w-5 h-5" />
+          </Button>
+        </div>
+
+        <div className="p-6 space-y-5">
+          <AnimatePresence mode="wait">
+            {success ? (
+              <motion.div
+                key="success"
+                initial={{ scale: 0.8, opacity: 0 }}
+                animate={{ scale: 1, opacity: 1 }}
+                className="text-center py-8"
+              >
+                <div className="w-16 h-16 rounded-full bg-emerald-500/20 flex items-center justify-center mx-auto mb-4">
+                  <CheckCircle className="w-8 h-8 text-emerald-400" />
+                </div>
+                <h3 className="text-xl font-semibold text-white mb-2">Upload Complete!</h3>
+                <p className="text-slate-400">Your document has been processed and is ready for study.</p>
+              </motion.div>
+            ) : (
+              <motion.div key="form" className="space-y-5">
+                <div
+                  className="border-2 border-dashed border-slate-600 rounded-xl p-8 text-center hover:border-emerald-500/50 transition-colors cursor-pointer"
+                  onClick={() => document.getElementById('file-input').click()}
+                >
+                  <input
+                    id="file-input"
+                    type="file"
+                    accept=".pdf,.png,.jpg,.jpeg,.txt,.md"
+                    onChange={handleFileChange}
+                    className="hidden"
+                  />
+                  {file ? (
+                    <div className="flex items-center justify-center gap-3">
+                      {getFileType(file.name) === 'image' ? (
+                        <Image className="w-8 h-8 text-emerald-400" />
+                      ) : (
+                        <FileText className="w-8 h-8 text-emerald-400" />
+                      )}
+                      <div className="text-left">
+                        <p className="text-white font-medium">{file.name}</p>
+                        <p className="text-slate-400 text-sm">{(file.size / 1024).toFixed(1)} KB</p>
+                      </div>
+                    </div>
+                  ) : (
+                    <>
+                      <Upload className="w-10 h-10 text-slate-500 mx-auto mb-3" />
+                      <p className="text-slate-300 mb-1">Drop your file here or click to browse</p>
+                      <p className="text-slate-500 text-sm">PDF, Images, or Text files</p>
+                    </>
+                  )}
+                </div>
+
+                <div className="space-y-2">
+                  <Label htmlFor="title" className="text-slate-300">Document Title</Label>
+                  <Input
+                    id="title"
+                    value={title}
+                    onChange={(e) => setTitle(e.target.value)}
+                    placeholder="e.g., Chapter 5 - Cell Biology"
+                    className="bg-slate-700/50 border-slate-600 text-white"
+                  />
+                </div>
+
+                <div className="space-y-2">
+                  <Label className="text-slate-300">Subject</Label>
+                  <Select value={subject} onValueChange={setSubject}>
+                    <SelectTrigger className="bg-slate-700/50 border-slate-600 text-white">
+                      <SelectValue placeholder="Select a subject" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {SUBJECTS.map(s => (
+                        <SelectItem key={s} value={s}>{s}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                {(uploading || processing) && (
+                  <div className="space-y-2">
+                    <div className="flex justify-between text-sm">
+                      <span className="text-slate-400">
+                        {uploading ? 'Uploading...' : 'Processing with AI...'}
+                      </span>
+                      <span className="text-emerald-400">{progress}%</span>
+                    </div>
+                    <Progress value={progress} className="h-2" />
+                  </div>
+                )}
+
+                {error && (
+                  <div className="flex items-center gap-2 text-red-400 text-sm">
+                    <AlertCircle className="w-4 h-4" />
+                    {error}
+                  </div>
+                )}
+
+                <Button
+                  onClick={handleUpload}
+                  disabled={!file || !title || !subject || uploading || processing}
+                  className="w-full bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-600 hover:to-teal-600 text-white"
+                >
+                  {uploading || processing ? (
+                    <>
+                      <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                      {uploading ? 'Uploading...' : 'Processing...'}
+                    </>
+                  ) : (
+                    <>
+                      <Upload className="w-4 h-4 mr-2" />
+                      Upload & Process
+                    </>
+                  )}
+                </Button>
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
+      </motion.div>
+    </motion.div>
+  );
+}

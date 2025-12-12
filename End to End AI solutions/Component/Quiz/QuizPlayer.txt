@@ -1,0 +1,190 @@
+import React, { useState, useEffect } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
+import { CheckCircle, XCircle, ChevronRight, Trophy, RotateCcw } from 'lucide-react';
+import { Button } from "@/components/ui/button";
+import { Progress } from "@/components/ui/progress";
+import { cn } from "@/lib/utils";
+import { base44 } from '@/api/base44Client';
+
+export default function QuizPlayer({ quiz, onComplete }) {
+  const [currentIndex, setCurrentIndex] = useState(0);
+  const [selectedAnswer, setSelectedAnswer] = useState(null);
+  const [showResult, setShowResult] = useState(false);
+  const [answers, setAnswers] = useState([]);
+  const [showFinalResults, setShowFinalResults] = useState(false);
+  const [startTime] = useState(Date.now());
+
+  const currentQuestion = quiz.questions[currentIndex];
+  const progress = ((currentIndex + (showResult ? 1 : 0)) / quiz.questions.length) * 100;
+
+  const handleAnswer = (answerIndex) => {
+    if (showResult) return;
+    setSelectedAnswer(answerIndex);
+  };
+
+  const confirmAnswer = () => {
+    const isCorrect = selectedAnswer === currentQuestion.correct_answer;
+    setAnswers(prev => [...prev, {
+      question_index: currentIndex,
+      selected_answer: selectedAnswer,
+      is_correct: isCorrect
+    }]);
+    setShowResult(true);
+  };
+
+  const nextQuestion = () => {
+    if (currentIndex < quiz.questions.length - 1) {
+      setCurrentIndex(prev => prev + 1);
+      setSelectedAnswer(null);
+      setShowResult(false);
+    } else {
+      finishQuiz();
+    }
+  };
+
+  const finishQuiz = async () => {
+    const correctCount = answers.filter(a => a.is_correct).length + 
+      (selectedAnswer === currentQuestion.correct_answer ? 1 : 0);
+    const score = Math.round((correctCount / quiz.questions.length) * 100);
+    const timeTaken = Math.round((Date.now() - startTime) / 1000);
+
+    await base44.entities.QuizAttempt.create({
+      quiz_id: quiz.id,
+      score,
+      correct_answers: correctCount,
+      total_questions: quiz.questions.length,
+      answers: [...answers, {
+        question_index: currentIndex,
+        selected_answer: selectedAnswer,
+        is_correct: selectedAnswer === currentQuestion.correct_answer
+      }],
+      time_taken_seconds: timeTaken,
+      completed_at: new Date().toISOString()
+    });
+
+    setShowFinalResults(true);
+  };
+
+  if (showFinalResults) {
+    const correctCount = answers.filter(a => a.is_correct).length + 
+      (selectedAnswer === currentQuestion.correct_answer ? 1 : 0);
+    const score = Math.round((correctCount / quiz.questions.length) * 100);
+    
+    return (
+      <motion.div
+        initial={{ opacity: 0, scale: 0.9 }}
+        animate={{ opacity: 1, scale: 1 }}
+        className="flex flex-col items-center justify-center py-12 text-center"
+      >
+        <div className={cn(
+          "w-24 h-24 rounded-full flex items-center justify-center mb-6",
+          score >= 70 ? "bg-emerald-500/20" : score >= 50 ? "bg-amber-500/20" : "bg-red-500/20"
+        )}>
+          <Trophy className={cn(
+            "w-10 h-10",
+            score >= 70 ? "text-emerald-400" : score >= 50 ? "text-amber-400" : "text-red-400"
+          )} />
+        </div>
+        
+        <h3 className="text-2xl font-bold text-white mb-2">Quiz Complete!</h3>
+        <p className={cn(
+          "text-4xl font-bold mb-4",
+          score >= 70 ? "text-emerald-400" : score >= 50 ? "text-amber-400" : "text-red-400"
+        )}>
+          {score}%
+        </p>
+        <p className="text-slate-400 mb-6">
+          You got {correctCount} out of {quiz.questions.length} questions correct
+        </p>
+        
+        <div className="flex gap-3">
+          <Button
+            variant="outline"
+            onClick={() => {
+              setCurrentIndex(0);
+              setSelectedAnswer(null);
+              setShowResult(false);
+              setAnswers([]);
+              setShowFinalResults(false);
+            }}
+            className="border-slate-600 text-slate-300 hover:bg-slate-700"
+          >
+            <RotateCcw className="w-4 h-4 mr-2" />
+            Retry Quiz
+          </Button>
+          <Button
+            onClick={onComplete}
+            className="bg-gradient-to-r from-emerald-500 to-teal-500"
+          >
+            Done
+          </Button>
+        </div>
+      </motion.div>
+    );
+  }
+
+  return (
+    <div className="max-w-2xl mx-auto">
+      <div className="mb-6">
+        <div className="flex items-center justify-between text-sm text-slate-400 mb-2">
+          <span>Question {currentIndex + 1} of {quiz.questions.length}</span>
+          <span>{Math.round(progress)}% complete</span>
+        </div>
+        <Progress value={progress} className="h-2" />
+      </div>
+
+      <AnimatePresence mode="wait">
+        <motion.div
+          key={currentIndex}
+          initial={{ opacity: 0, x: 20 }}
+          animate={{ opacity: 1, x: 0 }}
+          exit={{ opacity: 0, x: -20 }}
+          className="bg-slate-800/50 border border-slate-700/50 rounded-2xl p-6"
+        >
+          <h3 className="text-lg font-medium text-white mb-6">
+            {currentQuestion.question}
+          </h3>
+
+          <div className="space-y-3 mb-6">
+            {currentQuestion.options.map((option, index) => {
+              const isSelected = selectedAnswer === index;
+              const isCorrect = index === currentQuestion.correct_answer;
+              const showCorrectness = showResult;
+
+              return (
+                <motion.button
+                  key={index}
+                  whileHover={!showResult ? { scale: 1.01 } : {}}
+                  whileTap={!showResult ? { scale: 0.99 } : {}}
+                  onClick={() => handleAnswer(index)}
+                  disabled={showResult}
+                  className={cn(
+                    "w-full p-4 rounded-xl text-left transition-all border",
+                    !showResult && isSelected && "border-emerald-500 bg-emerald-500/10",
+                    !showResult && !isSelected && "border-slate-600/50 bg-slate-700/30 hover:border-slate-500",
+                    showCorrectness && isCorrect && "border-emerald-500 bg-emerald-500/20",
+                    showCorrectness && isSelected && !isCorrect && "border-red-500 bg-red-500/20",
+                    showCorrectness && !isSelected && !isCorrect && "opacity-50"
+                  )}
+                >
+                  <div className="flex items-center gap-3">
+                    <div className={cn(
+                      "w-8 h-8 rounded-full flex items-center justify-center text-sm font-medium shrink-0",
+                      !showResult && isSelected && "bg-emerald-500 text-white",
+                      !showResult && !isSelected && "bg-slate-600 text-slate-300",
+                      showCorrectness && isCorrect && "bg-emerald-500 text-white",
+                      showCorrectness && isSelected && !isCorrect && "bg-red-500 text-white"
+                    )}>
+                      {showCorrectness && isCorrect ? (
+                        <CheckCircle className="w-5 h-5" />
+                      ) : showCorrectness && isSelected && !isCorrect ? (
+                        <XCircle className="w-5 h-5" />
+                      ) : (
+                        String.fromCharCode(65 + index)
+                      )}
+                    </div>
+                    <span className={cn(
+                      "text-sm",
+                      showCorrectness && isCorrect && "text-emerald-400 font-medium",
+                      showCorrectness && isSelected && !isCorrect && "text-red-400"
+ 

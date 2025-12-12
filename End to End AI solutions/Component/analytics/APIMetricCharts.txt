@@ -1,0 +1,198 @@
+import React from 'react';
+import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell } from 'recharts';
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Activity, Clock, CheckCircle, AlertCircle } from 'lucide-react';
+
+const COLORS = ['#10b981', '#3b82f6', '#f59e0b', '#ef4444'];
+
+export default function APIMetricsChart({ metrics }) {
+  if (!metrics || metrics.length === 0) {
+    return (
+      <Card className="bg-slate-800/50 border-slate-700/50">
+        <CardContent className="p-8 text-center">
+          <Activity className="w-10 h-10 text-slate-500 mx-auto mb-3" />
+          <p className="text-slate-400">No API metrics recorded yet</p>
+        </CardContent>
+      </Card>
+    );
+  }
+
+  // Group by API name
+  const apiGroups = metrics.reduce((acc, m) => {
+    acc[m.api_name] = acc[m.api_name] || [];
+    acc[m.api_name].push(m);
+    return acc;
+  }, {});
+
+  // Calculate stats per API
+  const apiStats = Object.entries(apiGroups).map(([name, calls]) => ({
+    name: name.replace('Invoke', '').replace('Extract', 'Extract '),
+    calls: calls.length,
+    avgLatency: Math.round(calls.reduce((sum, c) => sum + (c.response_time_ms || 0), 0) / calls.length),
+    successRate: Math.round((calls.filter(c => c.success).length / calls.length) * 100)
+  }));
+
+  // Operation breakdown
+  const operationGroups = metrics.reduce((acc, m) => {
+    acc[m.operation] = (acc[m.operation] || 0) + 1;
+    return acc;
+  }, {});
+
+  const operationData = Object.entries(operationGroups).map(([name, value]) => ({
+    name: name.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase()),
+    value
+  }));
+
+  // Recent latency trend
+  const recentMetrics = metrics.slice(-20).map((m, i) => ({
+    index: i + 1,
+    latency: m.response_time_ms || 0,
+    operation: m.operation
+  }));
+
+  const totalCalls = metrics.length;
+  const avgLatency = Math.round(metrics.reduce((sum, m) => sum + (m.response_time_ms || 0), 0) / totalCalls);
+  const successRate = Math.round((metrics.filter(m => m.success).length / totalCalls) * 100);
+
+  return (
+    <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      {/* Summary Stats */}
+      <Card className="bg-slate-800/50 border-slate-700/50 lg:col-span-2">
+        <CardHeader className="pb-2">
+          <CardTitle className="text-lg text-white flex items-center gap-2">
+            <Activity className="w-5 h-5 text-emerald-400" />
+            API Performance Summary
+          </CardTitle>
+        </CardHeader>
+        <CardContent>
+          <div className="grid grid-cols-3 gap-4">
+            <div className="text-center p-4 bg-slate-700/30 rounded-xl">
+              <p className="text-2xl font-bold text-emerald-400">{totalCalls}</p>
+              <p className="text-sm text-slate-400">Total API Calls</p>
+            </div>
+            <div className="text-center p-4 bg-slate-700/30 rounded-xl">
+              <div className="flex items-center justify-center gap-1">
+                <Clock className="w-4 h-4 text-blue-400" />
+                <p className="text-2xl font-bold text-blue-400">{avgLatency}ms</p>
+              </div>
+              <p className="text-sm text-slate-400">Avg Response Time</p>
+            </div>
+            <div className="text-center p-4 bg-slate-700/30 rounded-xl">
+              <div className="flex items-center justify-center gap-1">
+                {successRate >= 95 ? (
+                  <CheckCircle className="w-4 h-4 text-emerald-400" />
+                ) : (
+                  <AlertCircle className="w-4 h-4 text-amber-400" />
+                )}
+                <p className={`text-2xl font-bold ${successRate >= 95 ? 'text-emerald-400' : 'text-amber-400'}`}>
+                  {successRate}%
+                </p>
+              </div>
+              <p className="text-sm text-slate-400">Success Rate</p>
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* Latency Chart */}
+      <Card className="bg-slate-800/50 border-slate-700/50">
+        <CardHeader className="pb-2">
+          <CardTitle className="text-sm text-slate-300">Response Time Trend</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <ResponsiveContainer width="100%" height={200}>
+            <BarChart data={recentMetrics}>
+              <CartesianGrid strokeDasharray="3 3" stroke="#334155" />
+              <XAxis dataKey="index" stroke="#64748b" fontSize={10} />
+              <YAxis stroke="#64748b" fontSize={10} />
+              <Tooltip
+                contentStyle={{ 
+                  backgroundColor: '#1e293b', 
+                  border: '1px solid #334155',
+                  borderRadius: '8px',
+                  color: '#f1f5f9'
+                }}
+                formatter={(value) => [`${value}ms`, 'Latency']}
+              />
+              <Bar dataKey="latency" fill="#10b981" radius={[4, 4, 0, 0]} />
+            </BarChart>
+          </ResponsiveContainer>
+        </CardContent>
+      </Card>
+
+      {/* Operations Pie Chart */}
+      <Card className="bg-slate-800/50 border-slate-700/50">
+        <CardHeader className="pb-2">
+          <CardTitle className="text-sm text-slate-300">Operations Breakdown</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <ResponsiveContainer width="100%" height={200}>
+            <PieChart>
+              <Pie
+                data={operationData}
+                cx="50%"
+                cy="50%"
+                innerRadius={50}
+                outerRadius={80}
+                dataKey="value"
+                label={({ name, percent }) => `${name} ${(percent * 100).toFixed(0)}%`}
+                labelLine={false}
+              >
+                {operationData.map((entry, index) => (
+                  <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
+                ))}
+              </Pie>
+              <Tooltip
+                contentStyle={{ 
+                  backgroundColor: '#1e293b', 
+                  border: '1px solid #334155',
+                  borderRadius: '8px',
+                  color: '#f1f5f9'
+                }}
+              />
+            </PieChart>
+          </ResponsiveContainer>
+        </CardContent>
+      </Card>
+
+      {/* API Stats Table */}
+      <Card className="bg-slate-800/50 border-slate-700/50 lg:col-span-2">
+        <CardHeader className="pb-2">
+          <CardTitle className="text-sm text-slate-300">Performance by API</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <div className="overflow-x-auto">
+            <table className="w-full">
+              <thead>
+                <tr className="text-left text-xs text-slate-500 border-b border-slate-700">
+                  <th className="pb-2 font-medium">API</th>
+                  <th className="pb-2 font-medium">Calls</th>
+                  <th className="pb-2 font-medium">Avg Latency</th>
+                  <th className="pb-2 font-medium">Success Rate</th>
+                </tr>
+              </thead>
+              <tbody>
+                {apiStats.map((api, i) => (
+                  <tr key={api.name} className="border-b border-slate-700/50 last:border-0">
+                    <td className="py-3 text-white font-medium">{api.name}</td>
+                    <td className="py-3 text-slate-400">{api.calls}</td>
+                    <td className="py-3 text-blue-400">{api.avgLatency}ms</td>
+                    <td className="py-3">
+                      <span className={`px-2 py-1 rounded-full text-xs ${
+                        api.successRate >= 95 ? 'bg-emerald-500/20 text-emerald-400' :
+                        api.successRate >= 80 ? 'bg-amber-500/20 text-amber-400' :
+                        'bg-red-500/20 text-red-400'
+                      }`}>
+                        {api.successRate}%
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
